@@ -225,6 +225,31 @@ static check_result_t check_and_install(void)
     return CHECK_UP_TO_DATE; /* not reached */
 }
 
+/*
+ * Sleep until delay_ms has passed by the clock, or until bcg_ota_check_now().
+ * A bare ulTaskNotifyTake() is not enough: other ESP-IDF code can leave a
+ * notification on this task, which ended the 6 h wait after ~2 minutes.
+ */
+static volatile bool s_check_requested = false;
+
+static void wait_until_next_check(uint32_t delay_ms)
+{
+    int64_t deadline_us = esp_timer_get_time() + (int64_t)delay_ms * 1000;
+
+    while (!s_check_requested && esp_timer_get_time() < deadline_us) {
+        int64_t left_ms = (deadline_us - esp_timer_get_time()) / 1000;
+        if (left_ms > 60000) {
+            left_ms = 60000;
+        }
+        if (left_ms < 1) {
+            left_ms = 1;
+        }
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(left_ms));
+    }
+
+    s_check_requested = false;
+}
+
 static void ota_task(void *argument)
 {
     (void)argument;
@@ -280,7 +305,7 @@ static void ota_task(void *argument)
             delay_ms = BCG_OTA_RETRY_INTERVAL_S * 1000U;
         }
 
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(delay_ms));
+        wait_until_next_check(delay_ms);
     }
 }
 
@@ -352,6 +377,7 @@ esp_err_t bcg_ota_start(void)
 
 void bcg_ota_check_now(void)
 {
+    s_check_requested = true;
     if (s_task != NULL) {
         xTaskNotifyGive(s_task);
     }

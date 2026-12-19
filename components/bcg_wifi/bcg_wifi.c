@@ -229,7 +229,8 @@ static void wifi_event_handler(
 
                 esp_err_t result = esp_wifi_connect();
 
-                if (result != ESP_OK) {
+                /* NOT_STARTED: Wi-Fi is being shut down (restart); nothing to do */
+                if (result != ESP_OK && result != ESP_ERR_WIFI_NOT_STARTED) {
                     ESP_LOGE(
                         TAG,
                         "Wi-Fi retry could not start: %s",
